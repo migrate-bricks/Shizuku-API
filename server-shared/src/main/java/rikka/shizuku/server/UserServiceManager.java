@@ -22,6 +22,7 @@ import android.util.ArrayMap;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -93,6 +94,16 @@ public abstract class UserServiceManager {
 
     private void removeUserServiceLocked(UserServiceRecord record) {
         if (userServiceRecords.values().remove(record)) {
+            Iterator<Map.Entry<String, List<UserServiceRecord>>> iterator = packageUserServiceRecords.entrySet().iterator();
+            while (iterator.hasNext()) {
+                List<UserServiceRecord> records = iterator.next().getValue();
+                if (records.remove(record)) {
+                    if (records.isEmpty()) {
+                        iterator.remove();
+                    }
+                    break;
+                }
+            }
             record.destroy();
             onUserServiceRecordRemoved(record);
         }
@@ -276,13 +287,14 @@ public abstract class UserServiceManager {
     }
 
     public void removeUserServicesForPackage(String packageName) {
-        List<UserServiceRecord> list = packageUserServiceRecords.get(packageName);
-        if (list != null) {
-            for (UserServiceRecord record : list) {
-                record.removeSelf();
-                LOGGER.i("Remove user service %s for package %s", record.token, packageName);
+        synchronized (this) {
+            List<UserServiceRecord> list = packageUserServiceRecords.get(packageName);
+            if (list != null) {
+                for (UserServiceRecord record : new ArrayList<>(list)) {
+                    record.removeSelf();
+                    LOGGER.i("Remove user service %s for package %s", record.token, packageName);
+                }
             }
-            packageUserServiceRecords.remove(packageName);
         }
     }
 
