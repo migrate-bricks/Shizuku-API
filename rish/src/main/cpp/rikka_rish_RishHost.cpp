@@ -119,6 +119,8 @@ static jintArray RishHost_startHost(
         releaseBytes(env, argBlock, pargBlock);
         releaseBytes(env, envBlock, penvBlock);
         releaseBytes(env, dirBlock, pdir);
+        free(argv);
+        free(envv);
 
         env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), "Unable to fork");
         return nullptr;
@@ -128,6 +130,8 @@ static jintArray RishHost_startHost(
         releaseBytes(env, argBlock, pargBlock);
         releaseBytes(env, envBlock, penvBlock);
         releaseBytes(env, dirBlock, pdir);
+        free(argv);
+        free(envv);
 
         auto called = std::make_shared<std::atomic_bool>(false);
         auto func = [pid, called]() {

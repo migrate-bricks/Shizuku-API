@@ -13,7 +13,7 @@ class ShizukuServiceConnections {
     private static final Map<String, ShizukuServiceConnection> CACHE = Collections.synchronizedMap(new HashMap<>());
 
     @NonNull
-    static ShizukuServiceConnection get(Shizuku.UserServiceArgs args) {
+    static synchronized ShizukuServiceConnection get(Shizuku.UserServiceArgs args) {
         String key = args.tag != null ? args.tag : args.componentName.getClassName();
         ShizukuServiceConnection connection = CACHE.get(key);
 
@@ -24,7 +24,7 @@ class ShizukuServiceConnections {
         return connection;
     }
 
-    static void remove(ShizukuServiceConnection connection) {
+    static synchronized void remove(ShizukuServiceConnection connection) {
         List<String> keys = new ArrayList<>();
         for (Map.Entry<String, ShizukuServiceConnection> entry : CACHE.entrySet()) {
             if (entry.getValue() == connection) {

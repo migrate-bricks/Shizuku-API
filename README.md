@@ -164,6 +164,10 @@ Be aware that, to let the service to use the latest code, "Run/Debug configurati
 
   Use `unbindUserService` method. However, the user service process will **NOT** be killed automatically. You need to implement a "destroy" method in your service. The transaction code for that method is `16777115` (use `16777114` in aidl). In this method, you can do some cleanup jobs and call `System.exit()` in the end.
 
+  Unbinding without removing the service releases the local callbacks and Binder death
+  registration. A later bind creates a new connection. On the server, removing a
+  service also releases its package index entry and pending startup timeout.
+
 ### The use of non-SDK interfaces
 
 For "Remote binder call", as the APIs are accessed from the app's process, you may need to use [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) or any ways you want to bypass restrictions on non-SDK interfaces.

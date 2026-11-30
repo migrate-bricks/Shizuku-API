@@ -6,6 +6,7 @@ import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteCallbackList;
+import android.os.RemoteException;
 
 import java.util.UUID;
 
@@ -72,17 +73,32 @@ public abstract class UserServiceRecord {
         this.daemon = daemon;
     }
 
+    private void clearStartingTimeout() {
+        if (startTimeoutCallback != null) {
+            HandlerUtil.getMainHandler().removeCallbacks(startTimeoutCallback);
+            startTimeoutCallback = null;
+        }
+        starting = false;
+    }
+
     public void setBinder(IBinder binder) {
         LOGGER.v("Binder received for service record %s", token);
 
-        HandlerUtil.getMainHandler().removeCallbacks(startTimeoutCallback);
+        clearStartingTimeout();
 
-        service = binder;
-
-        try {
-            binder.linkToDeath(deathRecipient, 0);
-        } catch (Throwable tr) {
-            LOGGER.w("linkToDeath %s", token);
+        if (service != binder) {
+            if (service != null) {
+                service.unlinkToDeath(deathRecipient, 0);
+                service = null;
+            }
+            try {
+                binder.linkToDeath(deathRecipient, 0);
+            } catch (RemoteException e) {
+                LOGGER.w(e, "linkToDeath %s", token);
+                removeSelf();
+                return;
+            }
+            service = binder;
         }
 
         broadcastBinderReceived();
@@ -119,24 +135,29 @@ public abstract class UserServiceRecord {
     public abstract void removeSelf();
 
     public void destroy() {
-        if (service != null) {
-            service.unlinkToDeath(deathRecipient, 0);
-        }
+        clearStartingTimeout();
 
-        if (service != null && service.pingBinder()) {
-            Parcel data = Parcel.obtain();
-            Parcel reply = Parcel.obtain();
-            try {
-                data.writeInterfaceToken(service.getInterfaceDescriptor());
-                service.transact(USER_SERVICE_TRANSACTION_destroy, data, reply, Binder.FLAG_ONEWAY);
-            } catch (Throwable e) {
-                LOGGER.w("Failed to call destroy %s", token);
-            } finally {
-                data.recycle();
-                reply.recycle();
+        try {
+            if (service != null) {
+                service.unlinkToDeath(deathRecipient, 0);
             }
-        }
 
-        callbacks.kill();
+            if (service != null && service.pingBinder()) {
+                Parcel data = Parcel.obtain();
+                Parcel reply = Parcel.obtain();
+                try {
+                    data.writeInterfaceToken(service.getInterfaceDescriptor());
+                    service.transact(USER_SERVICE_TRANSACTION_destroy, data, reply, Binder.FLAG_ONEWAY);
+                } catch (Throwable e) {
+                    LOGGER.w("Failed to call destroy %s", token);
+                } finally {
+                    data.recycle();
+                    reply.recycle();
+                }
+            }
+        } finally {
+            service = null;
+            callbacks.kill();
+        }
     }
 }

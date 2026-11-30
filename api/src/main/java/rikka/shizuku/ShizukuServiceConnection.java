@@ -6,10 +6,13 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.RemoteException;
+import android.util.Log;
 
 import androidx.annotation.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import moe.shizuku.server.IShizukuServiceConnection;
@@ -20,6 +23,7 @@ class ShizukuServiceConnection extends IShizukuServiceConnection.Stub {
 
     private final Set<ServiceConnection> connections = new HashSet<>();
     private final ComponentName componentName;
+    private final IBinder.DeathRecipient deathRecipient = this::died;
     private IBinder binder;
 
     public ShizukuServiceConnection(Shizuku.UserServiceArgs args) {
@@ -28,55 +32,79 @@ class ShizukuServiceConnection extends IShizukuServiceConnection.Stub {
 
     private boolean dead = false;
 
-    public void addConnection(@Nullable ServiceConnection conn) {
+    public synchronized void addConnection(@Nullable ServiceConnection conn) {
         if (conn != null) {
             connections.add(conn);
         }
     }
 
-    public void removeConnection(@Nullable ServiceConnection conn) {
+    public synchronized void removeConnection(@Nullable ServiceConnection conn) {
         if (conn != null) {
             connections.remove(conn);
         }
     }
 
-    public void clearConnections() {
+    public synchronized void clearConnections() {
+        dead = true;
+        if (binder != null) {
+            binder.unlinkToDeath(deathRecipient, 0);
+            binder = null;
+        }
         connections.clear();
     }
 
     @Override
-    public void connected(IBinder binder) {
+    public synchronized void connected(IBinder binder) {
+        if (dead) return;
+
+        if (this.binder != binder) {
+            if (this.binder != null) {
+                this.binder.unlinkToDeath(deathRecipient, 0);
+                this.binder = null;
+            }
+            try {
+                binder.linkToDeath(deathRecipient, 0);
+            } catch (RemoteException e) {
+                Log.w("ShizukuServiceConnection", "linkToDeath", e);
+                died();
+                return;
+            }
+            // Keep the Binder alive so its death notification remains registered.
+            this.binder = binder;
+        }
+
         MAIN_HANDLER.post(() -> {
-                    for (ServiceConnection conn : connections) {
+                    List<ServiceConnection> snapshot;
+                    synchronized (this) {
+                        if (dead) return;
+                        snapshot = new ArrayList<>(connections);
+                    }
+                    for (ServiceConnection conn : snapshot) {
                         conn.onServiceConnected(componentName, binder);
                     }
                 }
         );
-
-        // Hold the binder, or linkToDeath will not work after reference to
-        // the binder is dropped
-        this.binder = binder;
-
-        try {
-            this.binder.linkToDeath(this::died, 0);
-        } catch (RemoteException ignored) {
-        }
     }
 
     @Override
-    public void died() {
-        binder = null;
-
+    public synchronized void died() {
         if (dead) return;
         dead = true;
+        if (binder != null) {
+            binder.unlinkToDeath(deathRecipient, 0);
+            binder = null;
+        }
+        ShizukuServiceConnections.remove(this);
 
         MAIN_HANDLER.post(() -> {
-                    for (ServiceConnection conn : connections) {
+                    List<ServiceConnection> snapshot;
+                    synchronized (this) {
+                        snapshot = new ArrayList<>(connections);
+                        connections.clear();
+                    }
+                    for (ServiceConnection conn : snapshot) {
                         conn.onServiceDisconnected(componentName);
                     }
-
-                    connections.clear();
-                    ShizukuServiceConnections.remove(this);
                 }
         );
     }
